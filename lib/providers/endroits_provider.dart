@@ -1,27 +1,39 @@
-import 'dart:io';
+// Fichier : lib/providers/endroits_provider.dart
+// Rôle : centralise la gestion d'état global de la liste des endroits favoris
+// grâce à Riverpod v2 (`Notifier` et `NotifierProvider`). Tout l'écran
+// principal et le formulaire d'ajout partagent ainsi la même liste.
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'dart:io'; // Fournit la classe File pour recevoir la photo d'un nouvel endroit.
 
-import '../modele/endroit.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart'; // Package Riverpod : gestion d'état globale réactive.
 
-/// Notifier Riverpod v2 chargé de gérer l'état global de la liste des endroits favoris.
+import '../modele/endroit.dart'; // Modèle Endroit manipulé par la liste d'état.
+
+/// Gestionnaire d'état (Notifier) de la liste des endroits favoris.
 ///
-/// Il remplace l'ancien `StateNotifier` (déprécié) en utilisant l'API moderne
-/// [Notifier] introduite par Riverpod v2.
+/// Cette classe étend [Notifier] (avec un état de type `List<Endroit>`), qui
+/// est l'API recommandée par Riverpod v2 en remplacement de l'ancien
+/// `StateNotifier` (désormais déprécié). Elle regroupe la valeur initiale de
+/// la liste et les méthodes autorisées pour la modifier.
 class EndroitsNotifier extends Notifier<List<Endroit>> {
-  /// Méthode obligatoire de [Notifier] qui définit l'état initial.
+  /// Méthode obligatoire de [Notifier] : elle définit l'état initial du provider.
   ///
-  /// Au démarrage de l'application, la liste des endroits favoris est vide.
+  /// Contrairement à un constructeur classique, Riverpod appelle automatiquement
+  /// `build()` lors de la première lecture du provider.
+  /// Retourne une liste vide `[]`, car aucun endroit n'est encore enregistré au démarrage.
   @override
   List<Endroit> build() {
     return [];
   }
 
-  /// Crée un nouvel [Endroit] et l'insère EN TÊTE de la liste.
+  /// Crée un nouvel [Endroit] et l'ajoute **en tête** de la liste.
   ///
-  /// Pour notifier Riverpod du changement et déclencher la reconstruction
-  /// des widgets à l'écoute, on réaffecte toujours une nouvelle liste à [state]
-  /// (principe d'immutabilité).
+  /// Paramètres :
+  /// - [nom] : nom saisi par l'utilisateur ;
+  /// - [image] : photo capturée avec la caméra ;
+  /// - [latitude], [longitude], [adresse] : données de localisation optionnelles.
+  ///
+  /// Ne retourne rien (`void`), mais met à jour l'état partagé [state].
   void ajouterEndroit(
     String nom,
     File image, {
@@ -29,6 +41,7 @@ class EndroitsNotifier extends Notifier<List<Endroit>> {
     double? longitude,
     String? adresse,
   }) {
+    // Instanciation du modèle : son identifiant UUID v4 est généré automatiquement.
     final nouvelEndroit = Endroit(
       nom: nom,
       image: image,
@@ -37,23 +50,35 @@ class EndroitsNotifier extends Notifier<List<Endroit>> {
       adresse: adresse,
     );
 
-    // Ajout en tête de liste afin que l'endroit le plus récent apparaisse en premier.
+    // IMPORTANT (immutabilité Riverpod) : on ne fait PAS `state.add(...)`, car
+    // modifier la liste existante en place ne prévient pas les widgets à l'écoute.
+    // On réaffecte une NOUVELLE liste à `state` grâce à l'opérateur spread `...` :
+    // Riverpod détecte le changement et reconstruit automatiquement l'interface.
+    // Le nouvel endroit est placé en premier pour apparaître en haut de la liste.
     state = [nouvelEndroit, ...state];
   }
 
-  /// Supprime de la liste l'endroit correspondant à l'identifiant [id].
+  /// Supprime de la liste l'endroit dont l'identifiant correspond à [id].
   ///
-  /// On filtre la liste courante avec `where` puis on réaffecte le résultat à [state]
-  /// afin de conserver l'immutabilité et de rafraîchir l'interface.
+  /// Paramètre :
+  /// - [id] : identifiant unique (UUID v4) de l'endroit à retirer.
+  ///
+  /// Ne retourne rien (`void`), mais réaffecte [state] avec la liste filtrée.
   void supprimerEndroit(String id) {
+    // `where` conserve tous les endroits sauf celui qui possède l'identifiant donné,
+    // puis `toList()` crée une nouvelle liste. La réaffectation à `state` notifie
+    // tous les widgets qui écoutent ce provider.
     state = state.where((endroit) => endroit.id != id).toList();
   }
 }
 
-/// Provider global exposant la liste des endroits favoris à toute l'application.
+/// Provider global exposant la liste des endroits à toute l'application.
 ///
-/// Il associe [EndroitsNotifier] (la logique de gestion d'état) au type d'état
-/// `List<Endroit>` grâce à [NotifierProvider].
+/// [NotifierProvider] relie deux types :
+/// - `EndroitsNotifier` : la classe contenant la logique de modification ;
+/// - `List<Endroit>` : le type de données lu par les widgets.
+/// `EndroitsNotifier.new` passe la référence du constructeur à Riverpod pour
+/// qu'il instancie le notifier au moment où l'application en a besoin.
 final endroitsProvider = NotifierProvider<EndroitsNotifier, List<Endroit>>(
   EndroitsNotifier.new,
 );

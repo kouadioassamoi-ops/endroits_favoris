@@ -1,85 +1,104 @@
-import 'dart:io';
+// Fichier : lib/widgets/image_prise.dart
+// Rôle : widget réutilisable permettant à l'utilisateur de prendre une photo
+// avec la caméra de son appareil et d'en afficher l'aperçu dans le formulaire
+// d'ajout d'un endroit.
 
-import 'package:material_ui/material_ui.dart';
-import 'package:image_picker/image_picker.dart';
+import 'dart:io'; // Fournit la classe File pour convertir le chemin de l'image en fichier local.
 
-/// Widget avec état permettant à l'utilisateur de prendre une photo avec la caméra.
+import 'package:material_ui/material_ui.dart'; // Widgets Material 3 (import moderne de Flutter 3.47+).
+import 'package:image_picker/image_picker.dart'; // Package image_picker : accès à la caméra native.
+
+/// Widget de prise de photo avec la caméra.
 ///
-/// Tant qu'aucune photo n'a été capturée, un bouton s'affiche.
-/// Une fois la photo prise, son aperçu apparaît et un simple appui dessus
-/// permet de reprendre une nouvelle photo.
+/// Il étend [StatefulWidget] (et non `StatelessWidget`) car il possède un état
+/// local qui change au fil du temps : la photo capturée [_photoSelectionnee]
+/// est d'abord nulle, puis elle est remplacée lorsqu'une photo est prise,
+/// ce qui oblige le widget à se redessiner.
 class ImagePrise extends StatefulWidget {
-  /// Fonction de rappel (callback) appelée dès qu'une photo est sélectionnée.
+  /// Fonction de rappel (callback) fournie par le widget parent (`AjoutEndroit`).
   ///
-  /// Elle transmet le [File] capturé au widget parent (le formulaire d'ajout).
+  /// Elle permet à ce widget enfant de **remonter** la photo capturée vers
+  /// son parent dès que l'utilisateur valide une prise de vue.
   final void Function(File image) onPhotoSelectionnee;
 
-  /// Constructeur du widget [ImagePrise].
-  const ImagePrise({
-    super.key,
-    required this.onPhotoSelectionnee,
-  });
+  /// Constructeur de [ImagePrise].
+  ///
+  /// Paramètre :
+  /// - [onPhotoSelectionnee] : callback obligatoire invoqué après la capture.
+  const ImagePrise({super.key, required this.onPhotoSelectionnee});
 
   @override
   State<ImagePrise> createState() => _ImagePriseState();
 }
 
-/// État interne associé au widget [ImagePrise].
+/// Classe d'état associée à [ImagePrise].
+///
+/// C'est ici que sont stockées les données susceptibles de changer et la
+/// méthode [_prendrePhoto] qui appelle [setState] pour actualiser l'affichage.
 class _ImagePriseState extends State<ImagePrise> {
-  /// Photo actuellement prise avec la caméra (`null` avant la première capture).
+  /// Fichier image de la dernière photo prise avec la caméra.
+  /// Il est nullable (`File?`) car aucune photo n'existe encore avant le
+  /// premier clic sur « Prendre une photo ».
   File? _photoSelectionnee;
 
-  /// Ouvre la caméra de l'appareil de manière asynchrone pour prendre une photo.
+  /// Ouvre la caméra de manière asynchrone pour capturer une photo.
   ///
-  /// La largeur de l'image est limitée à 600 pixels afin de réduire la mémoire utilisée.
-  /// Si l'utilisateur confirme la capture, le fichier est converti en [File],
-  /// l'interface est mise à jour via [setState] et le callback parent est invoqué.
+  /// Ne retourne rien (`Future<void>`). Si l'utilisateur prend une photo,
+  /// celle-ci est convertie en [File], enregistrée via [setState] pour afficher
+  /// son aperçu, puis transmise au widget parent via `widget.onPhotoSelectionnee`.
   Future<void> _prendrePhoto() async {
+    // Crée l'instance permettant de dialoguer avec l'application caméra du téléphone.
     final imagePicker = ImagePicker();
 
     try {
+      // `await` met la méthode en pause jusqu'à ce que l'utilisateur prenne la photo
+      // ou annule. `maxWidth: 600` redimensionne l'image pour économiser la mémoire.
       final photoPrise = await imagePicker.pickImage(
         source: ImageSource.camera,
         maxWidth: 600,
       );
 
-      // Si l'utilisateur a annulé la prise de vue, on interrompt la méthode.
+      // Si l'utilisateur a fermé la caméra sans prendre de photo, on s'arrête là.
       if (photoPrise == null) {
         return;
       }
 
-      // Convertit le XFile retourné par image_picker en File dart:io.
+      // Convertit l'objet `XFile` retourné par `image_picker` en `File` (dart:io).
       final fichierImage = File(photoPrise.path);
 
-      // Vérifie que le widget est toujours monté avant d'appeler setState.
+      // Après une opération `await`, le widget a pu être retiré de l'écran :
+      // vérifier `mounted` évite un crash si l'utilisateur a quitté la page.
       if (!mounted) {
         return;
       }
 
+      // `setState()` informe Flutter que `_photoSelectionnee` a changé et
+      // déclenche un nouvel appel à `build()` pour afficher la photo capturée.
       setState(() {
         _photoSelectionnee = fichierImage;
       });
 
-      // Transmet la photo au widget parent.
+      // Appelle le callback pour envoyer la photo au formulaire parent (`AjoutEndroit`).
       widget.onPhotoSelectionnee(fichierImage);
     } catch (erreur) {
-      // Affiche un message clair si la caméra est indisponible ou refusée.
+      // En cas d'indisponibilité de la caméra ou d'erreur matérielle, on avertit
+      // l'utilisateur proprement au lieu de laisser l'application planter.
       if (!mounted) {
         return;
       }
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text("Impossible d'ouvrir la caméra : $erreur"),
-        ),
+        SnackBar(content: Text("Impossible d'ouvrir la caméra : $erreur")),
       );
     }
   }
 
+  /// Construit l'interface : un bouton tant qu'aucune photo n'est prise,
+  /// ou l'aperçu cliquable de la photo une fois capturée.
   @override
   Widget build(BuildContext context) {
     final couleurBordure = Theme.of(context).colorScheme.outlineVariant;
 
-    // Contenu affiché selon qu'une photo a déjà été prise ou non.
+    // État par défaut (aucune photo) : bouton avec icône caméra.
     Widget contenu = TextButton.icon(
       onPressed: _prendrePhoto,
       icon: const Icon(Icons.camera_alt),
@@ -87,26 +106,32 @@ class _ImagePriseState extends State<ImagePrise> {
     );
 
     if (_photoSelectionnee != null) {
-      // Un appui sur l'aperçu permet de relancer la caméra et remplacer la photo.
+      // GestureDetector rend la photo interactive : appuyer dessus rappelle
+      // `_prendrePhoto` afin de permettre de reprendre et remplacer la photo.
       contenu = GestureDetector(
         onTap: _prendrePhoto,
+        // Stack empile le bandeau d'aide par-dessus l'image.
         child: Stack(
           fit: StackFit.expand,
           children: [
+            // Image.file affiche le fichier photo local en recouvrant tout le cadre.
             Image.file(
               _photoSelectionnee!,
               fit: BoxFit.cover,
               width: double.infinity,
               height: double.infinity,
             ),
-            // Discret bandeau en bas pour indiquer qu'un appui reprend la photo.
+            // Bandeau semi-transparent en bas indiquant que l'aperçu est cliquable.
             Positioned(
               left: 0,
               right: 0,
               bottom: 0,
               child: Container(
                 color: Colors.black54,
-                padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 10),
+                padding: const EdgeInsets.symmetric(
+                  vertical: 6,
+                  horizontal: 10,
+                ),
                 child: const Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -125,7 +150,8 @@ class _ImagePriseState extends State<ImagePrise> {
       );
     }
 
-    // Cadre de taille fixe offrant une zone visuelle cohérente dans le formulaire.
+    // Container de hauteur fixe qui dessine le cadre arrondi autour du bouton
+    // ou de la photo, avec `Clip.antiAlias` pour couper les coins de l'image.
     return Container(
       height: 250,
       width: double.infinity,

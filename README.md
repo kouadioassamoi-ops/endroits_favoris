@@ -8,6 +8,8 @@ Elle permet à l'utilisateur :
 - de consulter la **liste** de ses endroits enregistrés (les plus récents en tête) ;
 - d'ouvrir la page de **détails** d'un endroit avec sa photo, son adresse et la carte Google Maps si des coordonnées GPS sont enregistrées.
 
+L'ensemble du code source dans `lib/` est **entièrement commenté en français** de manière pédagogique (en-têtes de fichiers, imports, classes, attributs, méthodes, widgets et concepts clés : Riverpod, `uuid`, `setState`, callbacks, `dispose`, permissions GPS, géocodage et navigation).
+
 ---
 
 ## Packages utilisés

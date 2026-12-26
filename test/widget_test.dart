@@ -13,11 +13,7 @@ void main() {
     WidgetTester tester,
   ) async {
     // Monte l'application encapsulée dans ProviderScope (requis par Riverpod).
-    await tester.pumpWidget(
-      const ProviderScope(
-        child: MonApplication(),
-      ),
-    );
+    await tester.pumpWidget(const ProviderScope(child: MonApplication()));
 
     // Vérifie le titre de l'AppBar, le message de liste vide et l'icône +.
     expect(find.text('Mes endroits préférés'), findsOneWidget);
@@ -27,10 +23,7 @@ void main() {
 
   test('Endroit initialise un UUID unique et le getter aLocalisation', () {
     final fichierFactice = File('photo_test.jpg');
-    final sansLocalisation = Endroit(
-      nom: 'Lieu A',
-      image: fichierFactice,
-    );
+    final sansLocalisation = Endroit(nom: 'Lieu A', image: fichierFactice);
     final avecLocalisation = Endroit(
       nom: 'Lieu B',
       image: fichierFactice,

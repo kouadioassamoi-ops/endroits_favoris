@@ -1,23 +1,30 @@
-import 'package:material_ui/material_ui.dart';
-import 'package:geocoding/geocoding.dart';
-import 'package:geolocator/geolocator.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
+// Fichier : lib/widgets/localisation_prise.dart
+// Rôle : widget réutilisable chargé d'obtenir la position GPS de l'utilisateur,
+// de la traduire en adresse lisible (géocodage inverse) et d'afficher une
+// mini-carte Google Maps avec un marqueur dans le formulaire d'ajout.
 
-/// Widget avec état permettant de récupérer la position GPS de l'utilisateur
-/// et de l'afficher sur une mini-carte Google Maps accompagnée de son adresse.
+import 'package:material_ui/material_ui.dart'; // Widgets Material 3 (import moderne de Flutter 3.47+).
+import 'package:geocoding/geocoding.dart'; // Package geocoding : convertit les coordonnées GPS en adresse lisible.
+import 'package:geolocator/geolocator.dart'; // Package geolocator : vérifie les permissions et récupère le GPS.
+import 'package:google_maps_flutter/google_maps_flutter.dart'; // Package Google Maps : affiche la mini-carte et le marqueur.
+
+/// Widget de récupération et d'aperçu de la localisation GPS.
 ///
-/// Il s'appuie sur :
-/// - `geolocator` pour vérifier les permissions et obtenir la position GPS ;
-/// - `geocoding` pour convertir les coordonnées en adresse lisible ;
-/// - `google_maps_flutter` pour afficher la mini-carte et le marqueur.
+/// Il étend [StatefulWidget] car son affichage évolue selon plusieurs états
+/// locaux : attente (`_chargement`), absence de position ou mini-carte avec
+/// les coordonnées et l'adresse récupérées.
 class LocalisationPrise extends StatefulWidget {
-  /// Fonction de rappel appelée dès que la localisation est récupérée avec succès.
+  /// Fonction de rappel (callback) fournie par le widget parent (`AjoutEndroit`).
   ///
-  /// Elle transmet la latitude, la longitude et l'adresse lisible au widget parent.
+  /// Elle transmet la latitude (`lat`), la longitude (`lng`) et l'[adresse]
+  /// lisible au parent dès que la géolocalisation réussit.
   final void Function(double lat, double lng, String adresse)
-      onLocalisationSelectionnee;
+  onLocalisationSelectionnee;
 
-  /// Constructeur du widget [LocalisationPrise].
+  /// Constructeur de [LocalisationPrise].
+  ///
+  /// Paramètre :
+  /// - [onLocalisationSelectionnee] : callback obligatoire appelé après récupération du GPS.
   const LocalisationPrise({
     super.key,
     required this.onLocalisationSelectionnee,
@@ -27,37 +34,53 @@ class LocalisationPrise extends StatefulWidget {
   State<LocalisationPrise> createState() => _LocalisationPriseState();
 }
 
-/// État interne associé au widget [LocalisationPrise].
+/// Classe d'état associée à [LocalisationPrise].
 class _LocalisationPriseState extends State<LocalisationPrise> {
-  /// Latitude GPS obtenue (`null` tant qu'aucune position n'est récupérée).
+  /// Latitude GPS récupérée.
+  /// Nullable (`double?`) car aucune position n'est connue avant le clic utilisateur.
   double? _latitude;
 
-  /// Longitude GPS obtenue (`null` tant qu'aucune position n'est récupérée).
+  /// Longitude GPS récupérée.
+  /// Nullable (`double?`) pour la même raison que [_latitude].
   double? _longitude;
 
-  /// Adresse lisible dérivée des coordonnées GPS (ex. : « Paris, France »).
+  /// Adresse lisible issue du géocodage inverse (ex. : « Paris, France »).
+  /// Nullable (`String?`) tant qu'aucune localisation n'a été obtenue.
   String? _adresse;
 
-  /// Indique si une recherche de localisation est actuellement en cours.
+  /// Indique si la recherche GPS est en cours.
+  /// Permet d'afficher un indicateur de chargement et de désactiver le bouton
+  /// pour éviter les clics multiples simultanés.
   bool _chargement = false;
 
-  /// Contrôleur optionnel de la mini-carte afin de recentrer la caméra
-  /// si l'utilisateur actualise sa position.
+  /// Contrôleur natif de la mini-carte Google Maps.
+  /// Nullable (`GoogleMapController?`) car la carte n'est créée qu'une fois la
+  /// première position GPS disponible (callback `onMapCreated`).
   GoogleMapController? _mapController;
 
-  /// Affiche un message informatif ou d'erreur en bas de l'écran via [SnackBar].
+  /// Affiche un message temporaire en bas de l'écran via un [SnackBar].
+  ///
+  /// Paramètre :
+  /// - [message] : texte informatif ou d'erreur destiné à l'utilisateur.
   void _afficherMessage(String message) {
+    // Sécurité : n'utilise pas `context` si le widget a déjà quitté l'écran.
     if (!mounted) {
       return;
     }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
-  /// Construit une adresse courte et lisible (ex. : « Ville, Pays »)
-  /// à partir d'un [Placemark] retourné par le service de géocodage.
+  /// Construit une adresse courte et lisible (ex. : « Ville, Pays ») à partir
+  /// d'un objet [Placemark] renvoyé par le package `geocoding`.
+  ///
+  /// Paramètres :
+  /// - [lieu] : résultat du géocodage inverse ;
+  /// - [lat] et [lng] : coordonnées utilisées en secours si aucun nom de lieu n'existe.
+  ///
+  /// Retourne la chaîne d'adresse prête à être affichée.
   String _formaterAdresse(Placemark lieu, double lat, double lng) {
+    // Ne conserve que la ville et le pays lorsqu'ils sont renseignés et non vides.
     final segments = <String>[
       if (lieu.locality != null && lieu.locality!.trim().isNotEmpty)
         lieu.locality!.trim(),
@@ -69,25 +92,29 @@ class _LocalisationPriseState extends State<LocalisationPrise> {
       return segments.join(', ');
     }
 
-    // Repli sur d'autres champs utiles si ville/pays ne sont pas renseignés.
+    // Repli sur la région administrative ou le nom du lieu si la ville/le pays manquent.
     final repli = lieu.administrativeArea ?? lieu.name;
     if (repli != null && repli.trim().isNotEmpty) {
       return repli.trim();
     }
 
-    // Dernier recours : affichage des coordonnées arrondies.
+    // Dernier recours : affichage des coordonnées arrondies à 4 décimales.
     return '${lat.toStringAsFixed(4)}, ${lng.toStringAsFixed(4)}';
   }
 
-  /// Vérifie le service GPS et les permissions, récupère la position actuelle,
-  /// la convertit en adresse lisible puis notifie le widget parent.
+  /// Vérifie le GPS et les permissions, récupère la position actuelle,
+  /// la convertit en adresse lisible, met à jour la mini-carte et notifie le parent.
+  ///
+  /// Ne retourne rien (`Future<void>`).
   Future<void> _obtenirLocalisation() async {
+    // Active immédiatement l'indicateur de chargement avant les appels asynchrones.
     setState(() {
       _chargement = true;
     });
 
     try {
-      // 1. Vérifie que le service de localisation (GPS) est activé sur l'appareil.
+      // Étape 1 : vérifie que le service de localisation (GPS) est activé sur l'appareil.
+      // Sans cela, aucune position ne peut être récupérée.
       final serviceActive = await Geolocator.isLocationServiceEnabled();
       if (!serviceActive) {
         _afficherMessage(
@@ -96,10 +123,10 @@ class _LocalisationPriseState extends State<LocalisationPrise> {
         return;
       }
 
-      // 2. Vérifie l'état actuel de la permission de localisation.
+      // Étape 2 : vérifie la permission accordée à l'application par Android/iOS.
       var permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
-        // Demande la permission à l'utilisateur si elle n'a pas encore été accordée.
+        // Si la permission n'est pas encore accordée, on affiche la boîte de dialogue système.
         permission = await Geolocator.requestPermission();
         if (permission == LocationPermission.denied) {
           _afficherMessage(
@@ -109,7 +136,8 @@ class _LocalisationPriseState extends State<LocalisationPrise> {
         }
       }
 
-      // Cas où l'utilisateur a refusé définitivement l'accès à la localisation.
+      // Si l'utilisateur a choisi « Ne plus demander », l'application ne peut plus
+      // redemander la permission : il doit la réactiver manuellement dans les réglages.
       if (permission == LocationPermission.deniedForever) {
         _afficherMessage(
           'Permission refusée définitivement. Activez-la dans les paramètres du téléphone.',
@@ -117,19 +145,21 @@ class _LocalisationPriseState extends State<LocalisationPrise> {
         return;
       }
 
-      // 3. Récupère les coordonnées GPS actuelles avec une précision élevée.
+      // Étape 3 : interroge le capteur GPS pour obtenir la position actuelle
+      // avec une précision élevée (`LocationAccuracy.high`).
       final position = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
           accuracy: LocationAccuracy.high,
         ),
       );
 
-      // 4. Convertit les coordonnées en adresse lisible via geocoding v5.
-      // En cas d'échec réseau ou d'absence de géocodeur (ex. émulateur sans réseau),
-      // on utilise les coordonnées brutes comme adresse de secours.
+      // Étape 4 : géocodage inverse (coordonnées GPS → adresse lisible).
+      // On prépare d'abord les coordonnées en adresse de secours au cas où le
+      // téléphone serait hors ligne ou que le service de géocodage échouerait.
       var adresse =
           '${position.latitude.toStringAsFixed(4)}, ${position.longitude.toStringAsFixed(4)}';
       try {
+        // `geocoding` v5 expose `placemarkFromCoordinates` sur une instance de `Geocoding`.
         final placemarks = await Geocoding().placemarkFromCoordinates(
           position.latitude,
           position.longitude,
@@ -142,28 +172,29 @@ class _LocalisationPriseState extends State<LocalisationPrise> {
           );
         }
       } catch (_) {
-        // Le géocodage inverse peut échouer hors ligne : on conserve l'adresse de secours.
+        // En cas d'échec réseau ou d'émulateur sans géocodeur, on garde les coordonnées.
       }
 
+      // Vérifie que le widget est toujours affiché avant de modifier son état.
       if (!mounted) {
         return;
       }
 
-      // 5. Met à jour l'état local pour afficher la mini-carte et l'adresse.
+      // Étape 5 : `setState()` met à jour les variables locales et redessine
+      // le widget pour afficher la mini-carte Google Maps et l'adresse.
       setState(() {
         _latitude = position.latitude;
         _longitude = position.longitude;
         _adresse = adresse;
       });
 
-      // Déplace la caméra si la mini-carte était déjà affichée (actualisation).
+      // Si la mini-carte existait déjà (cas d'une actualisation), on recentre
+      // sa caméra vers les nouvelles coordonnées.
       await _mapController?.animateCamera(
-        CameraUpdate.newLatLng(
-          LatLng(position.latitude, position.longitude),
-        ),
+        CameraUpdate.newLatLng(LatLng(position.latitude, position.longitude)),
       );
 
-      // 6. Transmet la position et l'adresse au widget parent.
+      // Étape 6 : appelle le callback pour transmettre la localisation au formulaire parent.
       widget.onLocalisationSelectionnee(
         position.latitude,
         position.longitude,
@@ -172,6 +203,8 @@ class _LocalisationPriseState extends State<LocalisationPrise> {
     } catch (erreur) {
       _afficherMessage('Erreur lors de la localisation : $erreur');
     } finally {
+      // Le bloc `finally` s'exécute même en cas de `return` anticipé ou d'erreur :
+      // il garantit que l'indicateur de chargement s'arrête toujours.
       if (mounted) {
         setState(() {
           _chargement = false;
@@ -180,12 +213,16 @@ class _LocalisationPriseState extends State<LocalisationPrise> {
     }
   }
 
+  /// Libère le contrôleur natif de la carte lorsque le widget est détruit,
+  /// afin d'éviter toute fuite mémoire côté plateforme Android/iOS.
   @override
   void dispose() {
     _mapController?.dispose();
     super.dispose();
   }
 
+  /// Construit l'aperçu (chargement, mini-carte Google Maps ou état vide),
+  /// l'adresse éventuelle et le bouton d'obtention/actualisation de la position.
   @override
   Widget build(BuildContext context) {
     final couleurBordure = Theme.of(context).colorScheme.outlineVariant;
@@ -193,7 +230,7 @@ class _LocalisationPriseState extends State<LocalisationPrise> {
 
     Widget apercu;
     if (_chargement) {
-      // Indicateur affiché pendant la récupération du signal GPS et du géocodage.
+      // Pendant la recherche GPS : indicateur rotatif + message d'attente.
       apercu = const Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
@@ -205,15 +242,14 @@ class _LocalisationPriseState extends State<LocalisationPrise> {
     } else if (aPosition) {
       final positionCible = LatLng(_latitude!, _longitude!);
 
-      // Mini-carte Google Maps affichant la position sélectionnée avec un marqueur.
+      // GoogleMap affiche la carte interactive centrée sur les coordonnées GPS.
       apercu = GoogleMap(
-        initialCameraPosition: CameraPosition(
-          target: positionCible,
-          zoom: 15,
-        ),
+        initialCameraPosition: CameraPosition(target: positionCible, zoom: 15),
+        // Enregistre le contrôleur dès que la carte native est prête.
         onMapCreated: (controller) {
           _mapController = controller;
         },
+        // Marker place une épingle visible sur la position exacte de l'utilisateur.
         markers: {
           Marker(
             markerId: const MarkerId('position_selectionnee'),
@@ -224,11 +260,12 @@ class _LocalisationPriseState extends State<LocalisationPrise> {
             ),
           ),
         },
+        // Désactive les boutons superflus dans cette petite carte d'aperçu.
         myLocationButtonEnabled: false,
         zoomControlsEnabled: false,
       );
     } else {
-      // État initial : invitation à récupérer la localisation GPS.
+      // État initial avant toute récupération GPS.
       apercu = const Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
@@ -239,10 +276,12 @@ class _LocalisationPriseState extends State<LocalisationPrise> {
       );
     }
 
+    // Column empile verticalement la zone d'aperçu, l'adresse et le bouton.
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Zone d'aperçu à hauteur fixe contenant le chargement, la mini-carte ou le texte vide.
+        // Container de hauteur fixe (200 px) : indispensable dans un
+        // SingleChildScrollView car GoogleMap a besoin d'une hauteur bornée.
         Container(
           height: 200,
           width: double.infinity,
@@ -254,7 +293,7 @@ class _LocalisationPriseState extends State<LocalisationPrise> {
           ),
           child: apercu,
         ),
-        // Affiche l'adresse lisible sous la carte dès qu'elle est disponible.
+        // Affiche la ligne d'adresse sous la carte uniquement si elle est disponible.
         if (_adresse != null && !_chargement) ...[
           const SizedBox(height: 8),
           Row(
@@ -265,6 +304,7 @@ class _LocalisationPriseState extends State<LocalisationPrise> {
                 color: Theme.of(context).colorScheme.primary,
               ),
               const SizedBox(width: 6),
+              // Expanded évite un débordement horizontal si l'adresse est longue.
               Expanded(
                 child: Text(
                   _adresse!,
@@ -275,12 +315,15 @@ class _LocalisationPriseState extends State<LocalisationPrise> {
           ),
         ],
         const SizedBox(height: 8),
-        // Bouton permettant de lancer ou d'actualiser la récupération de la position GPS.
+        // Bouton désactivé (`onPressed: null`) pendant le chargement pour éviter
+        // de lancer deux requêtes GPS en parallèle.
         TextButton.icon(
           onPressed: _chargement ? null : _obtenirLocalisation,
           icon: Icon(aPosition ? Icons.refresh : Icons.my_location),
           label: Text(
-            aPosition ? 'Actualiser ma localisation' : 'Obtenir ma localisation',
+            aPosition
+                ? 'Actualiser ma localisation'
+                : 'Obtenir ma localisation',
           ),
         ),
       ],
